@@ -3,9 +3,15 @@ name: test
 on:
   push:
   pull_request:
+  # Mondays, and on demand: only the oracle job, which installs the newest Claude Code, so a change in Claude Code is seen
+  # within a week and not only at the next push.
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
 
 jobs:
   test:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
