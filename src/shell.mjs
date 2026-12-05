@@ -6,6 +6,8 @@
 //
 // This is a reader for permission questions, not a shell: it never expands, evaluates or runs anything.
 
+import { plainVariable } from "./safeenv.mjs";
+
 /** Why an allow rule cannot cover a command line, however it is written. */
 export const ISSUE_TEXT = {
   "parse": "Claude Code cannot parse this command line",
@@ -26,6 +28,8 @@ export const ISSUE_TEXT = {
   "escaped-whitespace": "a backslash-escaped space or line break cannot be checked before it runs",
   "ansi-c-quote": "text in $'...' quotes, with escape codes, cannot be checked before it runs",
   "locale-quote": "a $\"...\" string cannot be checked before it runs",
+  "variable-set": "a variable set in this command cannot be checked before it runs (Claude Code 2.1.324 and newer; 2.1.323 and older let a single plain assignment or a for loop through)",
+  "keyword-after-assignment": "a shell keyword ([[) after a variable assignment cannot be checked before it runs (Claude Code 2.1.326 and newer)",
   "multiple-assignments": "several variable assignments in one command cannot be checked before it runs",
   "nested-assignment": "a variable assignment inside an if, for, while or group cannot be checked before it runs",
   "eval": "this builtin runs its arguments as shell code",
@@ -357,7 +361,9 @@ class Reader {
   /** for NAME in WORDS ; do BODY ; done -- the header is words, not commands. */
   forHeader(ctx) {
     this.skipBlanks();
-    this.readWord(ctx);
+    const variable = this.readWord(ctx);
+    // from Claude Code 2.1.324 the variable of a for loop is judged like a variable set on its own
+    if (variable && variable.value !== undefined && !plainVariable(variable.value)) this.issue("variable-set");
     this.skipBlanks();
     if (this.src.startsWith("in", this.i) && (isSpace(this.src[this.i + 2]) || this.src[this.i + 2] === "\n" || this.src[this.i + 2] === ";")) {
       this.i += 2;
@@ -767,6 +773,10 @@ class Reader {
     this.cmds.push(cmd);
     if (!argv.length && assigns.length > 1) this.issue("multiple-assignments");
     if (!argv.length && assigns.length && ctx.length) this.issue("nested-assignment");
+    // from Claude Code 2.1.324 a variable of the line's own, not one of the safe list, is asked about wherever it is set
+    if (!argv.length && assigns.some((w) => !plainVariable(w.value.slice(0, w.value.indexOf("="))))) this.issue("variable-set");
+    // from 2.1.326 a [[ behind an assignment is read as a shell keyword the check cannot see through
+    if (argv.length && assigns.length && argv[0].value === "[[" && !argv[0].quoted) this.issue("keyword-after-assignment");
     if (argv.length && !argv[0].quoted && EVAL_BUILTINS.has(argv[0].value)) this.issue("eval", argv[0].value);
     if (argv.length && argv[0].value === "[" && redirs.length) this.issue("test-brackets");
   }

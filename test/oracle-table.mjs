@@ -8,7 +8,8 @@
 //   "allow"  it runs without a prompt
 //   "ask"    it needs approval (`claude -p` cannot ask, so it is refused and listed under permission_denials)
 //   "deny"   a deny rule refuses it
-// Every row that is here was run against Claude Code 2.1.295; a row whose result surprised us says why in `note`.
+// Every row that is here was run against Claude Code 2.1.295; a row whose result surprised us says why in `note`. `expect` is what the
+// newest Claude Code does (2.1.337 on 5 Dec 2026); a row whose answer changed with a version says from which in `note`.
 //
 // A row's `expect` is what Windows does; where Linux and macOS differ the row also has `posix`.
 // A row may carry `platform` (the oracle runs it only there: the PowerShell tool is Windows-only here) and
@@ -136,7 +137,12 @@ for (const name of [
   "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTEST_DEBUG", "ANTHROPIC_API_KEY", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_TIME", "CHARSET", "TERM", "COLORTERM",
   "NO_COLOR", "FORCE_COLOR", "TZ", "LS_COLORS", "LSCOLORS", "GREP_COLOR", "GREP_COLORS", "GCC_COLORS", "TIME_STYLE", "BLOCK_SIZE", "BLOCKSIZE", "COLUMNS",
   "LINES", "CLICOLOR", "CLICOLOR_FORCE", "CI", "DEBIAN_FRONTEND", "GIT_TERMINAL_PROMPT",
-]) bash("env-safe", MT, `${name}=1 mytool a`, "allow");
+]) bash("env-safe", MT, `${name}=1 mytool a`, ["LANG", "LC_ALL", "LC_CTYPE"].includes(name) ? "ask" : "allow", ["LANG", "LC_ALL", "LC_CTYPE"].includes(name) ? { note: "from Claude Code 2.1.319 these three are stepped over only with a locale-shaped value (C, POSIX, UTF-8 or a name ending .UTF-8); 2.1.318 and older stepped over LANG=1" } : undefined);
+each("env-locale", MT, [
+  ["LANG=C mytool a", "allow"], ["LC_ALL=POSIX mytool a", "allow"], ["LC_CTYPE=en_US.UTF-8 mytool a", "allow"], ["LANG=C.UTF-8 mytool a", "allow"], ["LC_ALL=UTF-8 mytool a", "allow"],
+  ["LANG=de_DE.utf8 mytool a", "allow"], ["LANG=en_US mytool a", "ask"], ["LANG=xx mytool a", "ask"], ["LC_ALL=en-US mytool a", "ask"],
+  ["LC_CTYPE=en_US.ISO-8859-1 mytool a", "ask"], ["LANGUAGE=en_US mytool a", "allow"], ["LC_TIME=en_US mytool a", "allow"], ["NODE_ENV=1 LANG=C mytool a", "allow"], ["NODE_ENV=1 LANG=1 mytool a", "ask"],
+], { note: "the value of LANG, LC_ALL and LC_CTYPE is checked from Claude Code 2.1.319; LANGUAGE and LC_TIME take any value" });
 for (const name of ["FOO", "PATH", "HOME", "LD_PRELOAD", "NODE_OPTIONS", "PYTHONPATH", "GIT_DIR", "EDITOR", "SHELL", "USER", "LC_MESSAGES", "NODE_PATH"]) bash("env-unsafe", MT, `${name}=1 mytool a`, "ask");
 each("env-mixed", MT, [["NODE_ENV=test CI=1 mytool a", "allow"], ["NODE_ENV=test FOO=1 mytool a", "ask"], ["FOO=1 NODE_ENV=test mytool a", "ask"], ["NODE_ENV=test timeout 5 mytool a", "allow"]]);
 
@@ -148,8 +154,10 @@ each("cannot-check", ["allow Bash(mytool *)", "allow Bash(echo *)"], [
 ]);
 bash("compound", MT, "mytool a |", "allow", { note: "a trailing | is not a parse failure for Claude Code, a trailing && is" });
 each("compound-statements", MT, [
-  ["if true; then mytool a; fi", "allow"], ["for i in 1 2; do mytool a; done", "allow"], ["for i in 1 2; do ls; done", "ask"], ["for i in 1 2; do mytool $i; done", "ask"],
-]);
+  ["if true; then mytool a; fi", "allow"], ["for i in 1 2; do mytool a; done", "ask"], ["for i in 1 2; do ls; done", "ask"], ["for i in 1 2; do mytool $i; done", "ask"],
+  ["for CI in 1 2; do mytool a; done", "allow"], ["for NODE_ENV in a b; do mytool a; done", "allow"], ["for LANG in C; do mytool a; done", "ask"], ["for LC_TIME in a; do mytool a; done", "ask"], ["for TZ in a; do mytool a; done", "allow"], ["for f in *.txt; do mytool a; done", "ask"],
+  ["while false; do mytool a; done", "allow"],
+], { note: "from Claude Code 2.1.324 the variable of a for loop is judged like a variable set on its own: only a variable of the safe list (not a locale one) passes; 2.1.323 and older ran a for loop that an allow rule covers" });
 bash("heredoc", "allow Bash(git commit *)", "git commit -m \"$(cat <<'EOF'\nmessage\nEOF\n)\"", "allow", { note: "the quoted-heredoc commit message is the one substitution Claude Code can check" });
 bash("heredoc", "allow Bash(git commit *)", "git commit -m \"$(date)\"", "ask");
 bash("heredoc", "allow Bash(git commit *)", "git commit -m \"$(cat <<EOF\nmessage\nEOF\n)\"", "ask");
@@ -290,15 +298,22 @@ each("cd-redirect", null, [
 
 // --- assignments on their own, and a variable in front of a read-only command ---------------------------------------
 each("assignments", null, [
-  ["x=1", "allow"], ["A=1; B=2", "allow"], ["A=1 B=2", "ask"], ["A=1 B=2 x=1", "ask"], ["A=1 B=2 x=1; ls", "ask"], ["x=1 y=2", "ask"],
+  ["x=1", "ask"], ["A=1; B=2", "ask"], ["CI=1", "allow"], ["NODE_ENV=1; CI=1", "allow"], ["CHARSET=1", "allow"], ["TERM=1", "allow"], ["LANG=C", "ask"], ["LANGUAGE=C", "ask"], ["LC_ALL=C", "ask"], ["LC_TIME=1", "ask"], ["X=1", "ask"], ["x=1; ls", "ask"], ["x=1 && ls", "ask"], ["A=1 B=2", "ask"], ["A=1 B=2 x=1", "ask"], ["A=1 B=2 x=1; ls", "ask"], ["x=1 y=2", "ask"],
   ["if true; then x=1; fi", "ask"], ["if true; then A=1; fi", "ask"], ["if true; then A=1 B=2; fi", "ask"], ["for i in 1; do x=1 y=2; done", "ask"], ["if true; then ls; fi", "allow"],
-], { note: "one assignment alone is fine; two in one command, or one inside an if, for or while, is not" });
+], { note: "from Claude Code 2.1.324 a variable that is not on the safe list asks wherever it is set; 2.1.323 and older let one assignment alone through (two in one command, or one inside an if, for or while, asked)" });
+bash("assignments", "allow Bash(x=1)", "x=1", "allow", { note: "a rule that spells out the whole line lets it through" });
+bash("assignments", "allow Bash(*)", "x=1", "allow");
+bash("assignments", MT, "x=1; mytool a", "ask");
+bash("assignments", MT, "mytool a && x=1", "ask");
+bash("assignments", MT, "CI=1; mytool a", "allow");
 each("env-prefix-readonly", null, [
   ["NODE_ENV=test test -f a", "allow"], ["NODE_ENV=test echo hi", "allow"], ["NODE_ENV=test ls", "allow"], ["NODE_ENV=test true", "allow"], ["NODE_ENV=test git status", "allow"],
   ["NODE_ENV=test cat a.txt", "allow"], ["NODE_ENV=test date", "allow"], ["NODE_ENV=test uname", "allow"], ["NODE_ENV=test printf hi", "allow"], ["NODE_ENV=test pwd", "allow"],
-  ["NODE_ENV=test which node", "allow"], ["NODE_ENV=test basename a", "allow"], ["NODE_ENV=test [[ -f a ]]", "allow"], ["[ -f a ]", "allow"], ["test -f a", "allow"],
+  ["NODE_ENV=test which node", "allow"], ["NODE_ENV=test basename a", "allow"], ["NODE_ENV=test [[ -f a ]]", "ask"], ["TZ=UTC [[ -f a ]]", "ask"], ["NODE_ENV=test [[ -f a ]] && ls", "ask"], ["[[ -f a ]]", "allow"], ["[ -f a ]", "allow"], ["test -f a", "allow"],
   ["NODE_ENV=test [ -f a ]", "ask"], ["CI=1 [ -f a ]", "ask"], ["NODE_ENV=test CI=1 [ -f a ]", "ask"], ["NODE_ENV=test [ -f a ] && git branch -a", "ask"], ["NODE_ENV=test jq . a.json", "ask"],
-], { note: "[ and jq lose their read-only status behind a variable; the other read-only commands keep it" });
+], { note: "[ and jq lose their read-only status behind a variable; the other read-only commands keep it, and from Claude Code 2.1.326 so does [[ (2.1.325 and older let NODE_ENV=test [[ -f a ]] through)" });
+bash("env-prefix-readonly", MT, "NODE_ENV=test [[ -f a ]]", "ask", { note: "from 2.1.326; an allow rule does not help" });
+bash("env-prefix-readonly", "allow Bash([[ *)", "NODE_ENV=test [[ -f a ]]", "ask");
 
 // --- redirections----------------------------------------------------------------------------------------------------
 each("redirect", MT, [["mytool a > out.txt", "ask"], ["mytool a >> out.txt", "ask"], ["mytool a > /dev/null", "allow"], ["mytool a 2>&1", "allow"], ["mytool a 2>/dev/null", "allow"], ["mytool a < a.txt", "allow"], ["mytool a &> out.txt", "ask"]]);

@@ -91,6 +91,26 @@ test("the & operator makes a line that would be allowed prompt, and the fix is t
   assert.match(d.fix.why, /without the &/);
 });
 
+// Claude Code 2.1.319, 2.1.324 and 2.1.326 changed three answers; the older ones are said in the text
+test("a locale variable needs a locale-shaped value, a variable set in the line asks, and [[ after a variable asks", () => {
+  const mt = { allow: ["Bash(mytool *)"] };
+  const verdict = (command, rules = mt) => why(rules, command).d.verdict;
+  assert.equal(verdict("LANG=C mytool a"), "allow");
+  assert.equal(verdict("LC_ALL=en_US.UTF-8 mytool a"), "allow");
+  assert.equal(verdict("LANG=1 mytool a"), "ask");
+  assert.equal(verdict("LANG=en_US mytool a"), "ask");
+  assert.equal(verdict("TZ=1 mytool a"), "allow");
+  assert.equal(verdict("x=1"), "ask");
+  assert.equal(verdict("CI=1"), "allow");
+  assert.equal(verdict("x=1", { allow: ["Bash(x=1)"] }), "allow");
+  assert.equal(verdict("for i in 1 2; do mytool a; done"), "ask");
+  assert.equal(verdict("for CI in 1 2; do mytool a; done"), "allow");
+  assert.equal(verdict("NODE_ENV=test [[ -f a ]]", {}), "ask");
+  assert.equal(verdict("[[ -f a ]]", {}), "allow");
+  assert.match(why(mt, "x=1").d.issues[0].text, /Claude Code 2.1.324 and newer/);
+  assert.match(why({}, "NODE_ENV=test [[ -f a ]]").d.issues[0].text, /2.1.326 and newer/);
+});
+
 test("no rule: the explanation names what is wrong with the near misses", () => {
   const cases = [
     [{ allow: ["Bash(npm test)"] }, "npm test --watch", /has no \*, so it matches only the exact command `npm test`; this one continues after it/],
@@ -98,6 +118,7 @@ test("no rule: the explanation names what is wrong with the near misses", () => 
     [{ allow: ["Bash(git * main)"] }, "git fetch origin", /needs the command to end with `main`/],
     [{ allow: ["Bash(mytool *)"] }, "env mytool a", /does not look through `env` for allow rules/],
     [{ allow: ["Bash(mytool *)"] }, "FOO=1 mytool a", /would match without `FOO=` in front, but an allow rule does not match past an assignment/],
+    [{ allow: ["Bash(mytool *)"] }, "LANG=1 mytool a", /LANG= is on Claude Code's safe list only with a locale-shaped value .* from Claude Code 2.1.319; 2.1.318 and older stepped over any value/],
     [{ allow: ["Bash(npm run test:* x)"] }, "npm run test", /the colon is a literal character here/],
     [{ allow: ["Bash(git commit *)"] }, "git commit-tree x", /needs a space after `git commit`, and this command has more letters straight after it/],
     [{ allow: ["Bash(git push origin *)"] }, "git pull origin main", /stops short: it needs the command to start with `git push origin`/],

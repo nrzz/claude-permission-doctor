@@ -116,9 +116,20 @@ const issues = [
   ["mytool $1", ["variable"]],
   ["mytool $PATH", ["variable"]],
   ["mytool {a,b}", ["brace-expansion"]],
-  ["A=1 B=2", ["multiple-assignments"]],
-  ["if true; then x=1; fi", ["nested-assignment"]],
-  ["for i in 1; do x=1 y=2; done", ["multiple-assignments", "nested-assignment"]],
+  ["A=1 B=2", ["multiple-assignments", "variable-set"]],
+  ["if true; then x=1; fi", ["nested-assignment", "variable-set"]],
+  ["for i in 1; do x=1 y=2; done", ["multiple-assignments", "nested-assignment", "variable-set"]],
+  // from Claude Code 2.1.324 a variable that is not on the safe list, set on its own or as a for loop's variable
+  ["x=1", ["variable-set"]],
+  ["x=1; mytool a", ["variable-set"]],
+  ["x=$(mytool a); mytool b", ["variable-set"]],
+  ["LANG=C", ["variable-set"]],
+  ["for i in 1 2; do mytool a; done", ["variable-set"]],
+  ["select i in 1 2; do mytool a; done", ["variable-set"]],
+  ["for LANG in C; do mytool a; done", ["variable-set"]],
+  // from 2.1.326 a [[ behind an assignment
+  ["NODE_ENV=test [[ -f a ]]", ["keyword-after-assignment"]],
+  ["TZ=UTC [[ -f a ]] && mytool a", ["keyword-after-assignment"]],
   ["mytool $'x'", ["ansi-c-quote"]],
   ["echo $'a\\nb'", ["ansi-c-quote"]],
   ["mytool $\"x\"", ["locale-quote"]],
@@ -138,7 +149,7 @@ const issues = [
   ["alias ll=ls", ["eval"]],
   ["[ -f x ] > /dev/null", ["test-brackets"]],
   ["if true; then mytool a; fi > out.txt", ["compound-redirect"]],
-  ["for f in a; do mytool a; done < in.txt", ["compound-redirect"]],
+  ["for f in a; do mytool a; done < in.txt", ["compound-redirect", "variable-set"]],
   ["(mytool a) 2>&1", ["compound-redirect", "subshell"]],
 ];
 for (const [src, kinds] of issues) {
@@ -149,7 +160,7 @@ for (const [src, kinds] of issues) {
 
 const clean = [
   "mytool $HOME", "mytool \"$HOME/x\"", "mytool '$FOO'", "mytool \\$FOO", "mytool $((1+2))", "mytool a=b", "mytool *.txt", "mytool ~/x", "mytool [ab]",
-  "FOO=bar mytool a", "A=1 B=2 mytool a", "x=1; y=2", "x=1; mytool a", "x=$(mytool a)", "x=`mytool a`", "if true; then mytool a; fi", "mytool a <<'EOF'\nx\nEOF", "cat <<'EOF'",
+  "FOO=bar mytool a", "A=1 B=2 mytool a", "CI=1; NODE_ENV=test", "CI=1; mytool a", "for CI in 1 2; do mytool a; done", "NODE_ENV=test mytool a", "[[ -f a ]]", "TZ=UTC mytool [[ -f a ]]", "if true; then mytool a; fi", "mytool a <<'EOF'\nx\nEOF", "cat <<'EOF'",
   "mytool a 2>&1 | mytool b", "mytool --flag=$HOME", "! mytool a", "mytool a # $(rm x)", "mytool \"$'x'\"", "mytool '$\"x\"'",
 ];
 for (const src of clean) {
@@ -192,7 +203,7 @@ test("parseBash: parentheses and quotes inside a heredoc body do not confuse the
 });
 
 test("parseBash: an assignment with a substitution passes its inner commands on to be judged by rules only", () => {
-  const r = parseBash("x=$(mytool a); mytool b");
+  const r = parseBash("CI=$(mytool a); mytool b");
   assert.deepEqual(r.issues, []);
   assert.equal(r.cmds.find((c) => c.text === "mytool a").needsRule, true);
 });

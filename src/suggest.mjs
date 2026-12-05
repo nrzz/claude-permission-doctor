@@ -11,7 +11,8 @@ import { parsePowerShell } from "./powershell.mjs";
 import { decideShell } from "./decide.mjs";
 import { loadSettings } from "./settings.mjs";
 import { inlineCode, operation, ruleFor } from "./propose.mjs";
-import { SAFE_ENV, strippedWords } from "./wrappers.mjs";
+import { strippedWords } from "./wrappers.mjs";
+import { safeAssignment, splitAssignment } from "./safeenv.mjs";
 import { readRuns, transcriptFiles } from "./transcripts.mjs";
 
 const DAY = 86400000;
@@ -60,7 +61,7 @@ export function suggest({ settings, all = false, days = 90, min = 3, now = Date.
         if (dd.kind === "ask-rule") { stats.askRule++; continue; }
         if (dd.kind !== "no-rule") { stats.tooComplex++; continue; }
         const words = ps ? cmd.argv.map((w) => w.value) : strippedWords(cmd, "allow");
-        if (!ps && cmd.assigns.some((a) => !SAFE_ENV.has(a.raw.slice(0, a.raw.indexOf("="))))) {
+        if (!ps && cmd.assigns.some((a) => !safeAssignment(...splitAssignment(a.value)))) {
           // a variable in front stops an allow rule from matching at all: no prefix rule can fix it
           stats.skippedAssignments++;
           continue;

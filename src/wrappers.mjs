@@ -8,16 +8,9 @@
 // xargs with a flag, npx, bash -c, docker exec and the like are never looked through.
 
 import { textFrom } from "./shell.mjs";
+import { SAFE_ENV, safeAssignment, splitAssignment } from "./safeenv.mjs";
 
-// Variables whose leading assignment an allow rule steps over. Each one was checked one by one
-// against Claude Code 2.1.295 (test/oracle.test.mjs); the docs say only "certain known-safe variables".
-export const SAFE_ENV = new Set([
-  "GOEXPERIMENT", "GOOS", "GOARCH", "CGO_ENABLED", "GO111MODULE", "RUST_BACKTRACE", "RUST_LOG", "NODE_ENV",
-  "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTEST_DEBUG", "ANTHROPIC_API_KEY",
-  "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_TIME", "CHARSET", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR", "TZ",
-  "LS_COLORS", "LSCOLORS", "GREP_COLOR", "GREP_COLORS", "GCC_COLORS", "TIME_STYLE", "BLOCK_SIZE", "BLOCKSIZE", "COLUMNS",
-  "LINES", "CLICOLOR", "CLICOLOR_FORCE", "CI", "DEBIAN_FRONTEND", "GIT_TERMINAL_PROMPT",
-]);
+export { SAFE_ENV };
 
 const DURATION = /^\d+(\.\d+)?[smhd]?$/;
 
@@ -162,8 +155,8 @@ export function candidates(cmd, behavior) {
   const stripped = [];
   for (let guard = 0; guard < 20 && i < all.length; guard++) {
     if (i < cmd.assigns.length) {
-      const name = values[i].slice(0, values[i].indexOf("="));
-      if (!deep && !SAFE_ENV.has(name)) break;
+      const [name, value] = splitAssignment(values[i]);
+      if (!deep && !safeAssignment(name, value)) break;
       stripped.push(`${name}=`);
       i++;
     } else {
@@ -190,8 +183,8 @@ export function innerProgram(cmd) {
   let i = 0;
   for (let guard = 0; guard < 20 && i < all.length; guard++) {
     if (i < cmd.assigns.length) {
-      const name = values[i].slice(0, values[i].indexOf("="));
-      if (!SAFE_ENV.has(name)) break;
+      const [name, value] = splitAssignment(values[i]);
+      if (!safeAssignment(name, value)) break;
       i++;
       continue;
     }
@@ -219,8 +212,8 @@ export function strippedWords(cmd, behavior) {
   let i = 0;
   for (let guard = 0; guard < 20 && i < all.length; guard++) {
     if (i < cmd.assigns.length) {
-      const name = values[i].slice(0, values[i].indexOf("="));
-      if (!deep && behavior !== "path" && !SAFE_ENV.has(name)) break;
+      const [name, value] = splitAssignment(values[i]);
+      if (!deep && behavior !== "path" && !safeAssignment(name, value)) break;
       i++;
       continue;
     }

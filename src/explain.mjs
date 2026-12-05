@@ -2,6 +2,7 @@
 // that name the same program and say, in a sentence each, what keeps them from matching: no * in the
 // rule, a prefix that stops short, a colon that is not at the end, a wrapper or a variable in front.
 import { hasStar } from "./rule.mjs";
+import { SAFE_ENV } from "./safeenv.mjs";
 
 const squeeze = (s) => s.replace(/[ \t]+/g, " ").trim();
 const firstWord = (s) => squeeze(s).split(" ")[0] || "";
@@ -45,6 +46,12 @@ export function explainMisses({ tool, allowRules, texts, deepTexts, matchesRule,
       const dir = d.stripped.find((s) => s.endsWith("/"));
       if (dir) {
         out.push(`${show(hit.raw)} would match ${show(d.text)}, but an allow rule matches the program as it is written, with ${show(dir)} in front; deny and ask rules also match its name (Claude Code 2.1.309 and newer)`);
+        break;
+      }
+      const named = isEnv ? d.stripped.map((n) => n.slice(0, -1)) : [];
+      const locale = named.every((n) => SAFE_ENV.has(n)) ? named.filter((n) => /^(LANG|LC_ALL|LC_CTYPE)$/.test(n)) : [];
+      if (locale.length) {
+        out.push(`${show(hit.raw)} would match without ${names.map(show).join(", ")} in front, but ${locale.map((n) => `${n}=`).join(", ")} is on Claude Code's safe list only with a locale-shaped value (C, POSIX, UTF-8, or a name ending in .UTF-8, such as en_US.UTF-8) from Claude Code 2.1.319; 2.1.318 and older stepped over any value`);
         break;
       }
       out.push(isEnv
