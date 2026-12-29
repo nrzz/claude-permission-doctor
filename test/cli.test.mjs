@@ -207,6 +207,42 @@ test("lint --fail-on gates the exit code by finding severity", async () => {
   assert.equal((await cli(noteSandbox, ["lint", "--fail-on", "note"])).code, 1, "note fails on note");
 });
 
+test("lint --fail-on explains failures on stderr without changing the text or markdown report", async () => {
+  const mixed = sandbox({ user: perms({ allow: ["bash(x)", "Bash(a *)", "Bash(a *)"], deny: ["Terminal"] }), project: "{ nope" });
+  const warnings = sandbox({ user: perms({ allow: ["bash(x)", "bash(y)"] }) });
+  const notes = sandbox({ managed: { allowManagedPermissionRulesOnly: true } });
+  for (const [s, level, reason] of [
+    [mixed, "error", "1 finding at error or worse (1 error)"],
+    [mixed, "warn", "3 findings at warn or worse (1 error, 2 warn)"],
+    [mixed, "note", "4 findings at note or worse (1 error, 2 warn, 1 note)"],
+    [warnings, "error", ""],
+    [warnings, "warn", "2 findings at warn or worse (2 warn)"],
+    [notes, "warn", ""],
+    [notes, "note", "1 finding at note or worse (1 note)"],
+  ]) {
+    for (const args of [["lint"], ["lint", "--markdown"]]) {
+      const plain = await cli(s, args);
+      const r = await cli(s, [...args, "--fail-on", level]);
+      assert.equal(r.code, reason ? 1 : 0);
+      assert.equal(r.out, plain.out);
+      assert.equal(plain.err, "");
+      assert.equal(r.err, reason ? `claude-permission-doctor: --fail-on ${level}: ${reason}\n` : "");
+    }
+  }
+});
+
+test("lint --json includes the verdict only with --fail-on and keeps stderr empty", async () => {
+  const s = sandbox({ user: perms({ allow: ["bash(x)", "bash(y)"], deny: ["Terminal"] }) });
+  const plain = JSON.parse((await cli(s, ["lint", "--json"])).out);
+  assert.equal("failOn" in plain, false);
+  for (const [level, count] of [["error", 0], ["warn", 2], ["note", 3]]) {
+    const r = await cli(s, ["lint", "--json", "--fail-on", level]);
+    assert.equal(r.code, count ? 1 : 0);
+    assert.equal(r.err, "");
+    assert.deepEqual(JSON.parse(r.out), { ...plain, failOn: { level, failed: count > 0, count } });
+  }
+});
+
 test("lint --fix --dry-run shows the plan and writes nothing; --fix backs up and edits; restore undoes it", async () => {
   const s = sandbox({ user: perms({ allow: ["Bash(a *)", "Bash(a *)", "Bash(b *)"] }) });
   const before = snapshot(s.base);

@@ -4,6 +4,8 @@ All notable changes to claude-permission-doctor are written here. The format fol
 
 ## [Unreleased]
 
+- `lint --fail-on` explains a failing exit code on stderr with a count by severity. With `--json`, the report includes `failOn` on both passes and failures and stderr stays empty.
+
 ## [1.1.1] - 2026-12-05
 
 - `why`, `lint` and `suggest` follow Claude Code 2.1.337. Three answers changed since 2.1.312, found when CI's oracle turned red on 2.1.337 (7 of the table's rows) and bisected by installing versions side by side (2.1.312, 2.1.316 to 2.1.319, 2.1.323 to 2.1.326, 2.1.328, 2.1.331, 2.1.337):
