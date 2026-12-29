@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildLint, buildShow, buildSuggest, buildWhy } from "./commands.mjs";
 import { applyRemovals, addRules, planRemovals, restoreBackup } from "./fix.mjs";
+import { SEVERITY_ORDER } from "./lint.mjs";
 import { markdownLint, markdownSuggest, palette, renderFixResult, renderLint, renderShow, renderSuggest, renderWhy, renderWrite } from "./report.mjs";
 import { VERSION } from "./version.mjs";
 
@@ -109,7 +110,7 @@ export function parseArgs(argv) {
 
 /**
  * Run the tool. `io` lets tests capture output and fake the machine: { stdout, stderr, env, cwd, home, now }.
- * Returns the exit code: 0, or 2 for bad usage or an error.
+ * Returns 0 on success, 1 when lint reaches --fail-on, or 2 for bad usage or an error.
  */
 export async function main(argv, io = {}) {
   const stdout = io.stdout || process.stdout;
@@ -176,17 +177,23 @@ export async function main(argv, io = {}) {
         if (o.fix) {
           fixed = applyRemovals(planRemovals(m.findings), { dryRun: o.dryRun, now: new Date(now), settings: m.settings });
         }
-        if (o.json) stdout.write(`${JSON.stringify(strip({ ...m, fix: fixed }), null, 2)}\n`);
-        else if (o.markdown) stdout.write(markdownLint(m));
-        else stdout.write(renderLint(m, { color, fixed }));
-        if (o.failOn) {
-          const fail =
-            (o.failOn === "error" && m.summary.error > 0) ||
-            (o.failOn === "warn" && (m.summary.error > 0 || m.summary.warn > 0)) ||
-            (o.failOn === "note" && (m.summary.error > 0 || m.summary.warn > 0 || m.summary.note > 0));
-          if (fail) return 1;
+        const level = o.failOn;
+        const levels = level
+          ? Object.keys(SEVERITY_ORDER).filter((s) => SEVERITY_ORDER[s] <= SEVERITY_ORDER[level] && m.summary[s] > 0)
+          : [];
+        const count = levels.reduce((sum, s) => sum + m.summary[s], 0);
+        const failed = count > 0;
+        if (o.json) {
+          const failOn = level ? { level, failed, count } : undefined;
+          stdout.write(`${JSON.stringify(strip({ ...m, fix: fixed, failOn }), null, 2)}\n`);
+        } else {
+          stdout.write(o.markdown ? markdownLint(m) : renderLint(m, { color, fixed }));
+          if (failed) {
+            const counts = levels.map((s) => `${m.summary[s]} ${s}`).join(", ");
+            stderr.write(`claude-permission-doctor: --fail-on ${level}: ${count} finding${count === 1 ? "" : "s"} at ${level} or worse (${counts})\n`);
+          }
         }
-        return 0;
+        return failed ? 1 : 0;
       }
       case "suggest": {
         if (o.positional.length) throw new UsageError(`suggest takes no arguments (got "${o.positional[0]}")`);
